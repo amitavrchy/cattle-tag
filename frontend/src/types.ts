@@ -1,0 +1,10 @@
+export const APP = 'Cattle Tag Records';
+export interface EidCheck { eid: string | null; class: 'us_official' | 'foreign' | 'manufacturer' | 'test' | 'invalid'; official: boolean; message: string }
+export interface Vet { id: string; name: string; role: string; licenseNumber: string | null; accreditation: string | null }
+export interface Premises { id: string; code: string; name: string; ownerName: string; address: string | null; phone: string | null; _count?: { tags: number } }
+export interface Fields { eid: string; vetId: string; premisesId: string | null; appliedAt: string; visualId: string | null; breed: string | null; sex: string | null; ageValue: number | null; ageUnit: string | null; dob: string | null; description: string | null; reason: string | null; replacesId: string | null; replaceNote: string | null; latitude: number | null; longitude: number | null }
+export interface Tag extends Fields { id: string; version: number; source: string; updatedAt: string; voidedAt: string | null; voidReason: string | null; vet: Vet; premises: Premises | null; official: boolean; idMessage: string; gaps: string[] }
+export interface Movement { id: string; movedOn: string; purpose: string; origin: string; destination: string; destState: string; cviNumber: string | null; _count?: { tags: number } }
+export interface TagDetail extends Tag { revisions: { version: number; at: string; by?: string; changes: Record<string, unknown> }[]; movements: Movement[] }
+export interface Request48 { id: string; agency: string; contact: string | null; receivedAt: string; dueAt: string; scope: { premisesId?: string | null; from?: string | null; to?: string | null; eids?: string[] }; status: 'open' | 'answered'; respondedAt: string | null; recordCount: number | null; matching: number; missingEids: string[]; hoursLeft: number; overdue: boolean }
+export interface Dashboard { total: number; monthly: { month: string; count: number }[]; byVet: { name: string; count: number }[]; gaps: Record<string, number>; completePercent: number | null; openRequests: Request48[]; retentionYears: number }

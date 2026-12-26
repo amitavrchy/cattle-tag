@@ -1,0 +1,257 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id                 String          @id @default(uuid()) @db.Uuid
+  name               String
+  createdAt          DateTime        @default(now())
+  trialEndsAt        DateTime        @default(dbgenerated("(now() + '30 days'::interval)"))
+  /// active, past_due or ended. Empty until the first payment.
+  planStatus         String?
+  planUntil          DateTime?
+  /// The plan stops at planUntil.
+  planEnding         Boolean         @default(false)
+  /// How many units the current bill covers.
+  planCount          Int             @default(1)
+  stripeCustomer     String?         @unique
+  stripeSubscription String?
+  stripeItem         String?
+  payments           Payment[]
+  users              User[]
+  /// Increases by one per change. Phones use it as their sync cursor.
+  syncSeq            Int             @default(0)
+  premises           Premises[]
+  tags               TagRecord[]
+  requests           RecordRequest[]
+  movements          Movement[]
+}
+
+model User {
+  id                 String          @id @default(uuid()) @db.Uuid
+  email              String?         @unique
+  name               String
+  role               String
+  passwordHash       String?
+  mustChangePassword Boolean         @default(false)
+  failedLogins       Int             @default(0)
+  lockedUntil        DateTime?
+  disabledAt         DateTime?
+  orgId              String?         @db.Uuid
+  org                Organization?   @relation(fields: [orgId], references: [id])
+  refreshTokens      RefreshToken[]
+  passwordResets     PasswordReset[]
+  createdAt          DateTime        @default(now())
+  licenseNumber      String?
+  accreditation      String?
+  tags               TagRecord[]
+
+  @@index([orgId])
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  family       String    @db.Uuid
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  /// Set only when a phone swapped this token for a new one.
+  replacedById String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+
+  @@index([family])
+  @@index([userId])
+}
+
+model PasswordReset {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  at        DateTime @default(now())
+  actorId   String?  @db.Uuid
+  actorRole String?
+  orgId     String?  @db.Uuid
+  action    String
+  entity    String
+  entityId  String?
+  detail    Json?
+
+  @@index([orgId, at])
+  @@index([entity, entityId])
+}
+
+model StoredFile {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String?  @db.Uuid
+  ownerId   String?  @db.Uuid
+  name      String
+  mime      String
+  size      Int
+  sha256    String
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id         String    @id @default(uuid()) @db.Uuid
+  orgId      String?   @db.Uuid
+  subjectId  String?
+  channel    String
+  toEnc      String
+  subject    String?
+  bodyEnc    String
+  template   String
+  dedupeKey  String    @unique
+  status     String    @default("queued")
+  attempts   Int       @default(0)
+  sendAt     DateTime
+  claimedAt  DateTime?
+  sentAt     DateTime?
+  providerId String?
+  lastError  String?
+  createdAt  DateTime  @default(now())
+
+  @@index([status, sendAt])
+  @@index([subjectId])
+}
+
+model Premises {
+  id        String       @id @default(uuid()) @db.Uuid
+  orgId     String       @db.Uuid
+  org       Organization @relation(fields: [orgId], references: [id])
+  code      String
+  name      String
+  ownerName String
+  address   String?
+  phone     String?
+  createdAt DateTime     @default(now())
+  tags      TagRecord[]
+
+  @@unique([orgId, code])
+}
+
+model TagRecord {
+  /// Created on the phone, so a retried upload can never add a second record.
+  id          String        @id @db.Uuid
+  orgId       String        @db.Uuid
+  org         Organization  @relation(fields: [orgId], references: [id])
+  eid         String
+  vetId       String        @db.Uuid
+  vet         User          @relation(fields: [vetId], references: [id])
+  premisesId  String?       @db.Uuid
+  premises    Premises?     @relation(fields: [premisesId], references: [id])
+  appliedAt   DateTime
+  visualId    String?
+  breed       String?
+  sex         String?
+  ageValue    Int?
+  ageUnit     String?
+  dob         String?
+  description String?
+  reason      String?
+  replacesId  String?
+  replaceNote String?
+  latitude    Float?
+  longitude   Float?
+  version     Int           @default(1)
+  syncSeq     Int
+  source      String        @default("web")
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  voidedAt    DateTime?
+  voidReason  String?
+  revisions   TagRevision[]
+  movements   MovementTag[]
+
+  @@index([orgId, eid])
+  @@index([orgId, syncSeq])
+  @@index([orgId, appliedAt])
+}
+
+/// Full history of edits. Rows are only ever added.
+model TagRevision {
+  id       String    @id @default(uuid()) @db.Uuid
+  recordId String    @db.Uuid
+  record   TagRecord @relation(fields: [recordId], references: [id])
+  version  Int
+  actorId  String    @db.Uuid
+  at       DateTime  @default(now())
+  changes  Json
+
+  @@unique([recordId, version])
+}
+
+/// A request from an animal-health official. Federal rules allow 48 hours from receipt.
+model RecordRequest {
+  id          String       @id @default(uuid()) @db.Uuid
+  orgId       String       @db.Uuid
+  org         Organization @relation(fields: [orgId], references: [id])
+  agency      String
+  contact     String?
+  receivedAt  DateTime
+  dueAt       DateTime
+  scope       Json
+  status      String       @default("open")
+  respondedAt DateTime?
+  recordCount Int?
+  sha256      String?
+  createdAt   DateTime     @default(now())
+
+  @@index([orgId, status, dueAt])
+}
+
+model Movement {
+  id          String        @id @default(uuid()) @db.Uuid
+  orgId       String        @db.Uuid
+  org         Organization  @relation(fields: [orgId], references: [id])
+  movedOn     String
+  purpose     String
+  origin      String
+  destination String
+  destState   String
+  cviNumber   String?
+  createdAt   DateTime      @default(now())
+  tags        MovementTag[]
+
+  @@index([orgId, movedOn])
+}
+
+model MovementTag {
+  movementId String    @db.Uuid
+  movement   Movement  @relation(fields: [movementId], references: [id], onDelete: Cascade)
+  recordId   String    @db.Uuid
+  record     TagRecord @relation(fields: [recordId], references: [id])
+
+  @@id([movementId, recordId])
+}
+
+model Payment {
+  id          String       @id @default(uuid()) @db.Uuid
+  orgId       String       @db.Uuid
+  org         Organization @relation(fields: [orgId], references: [id])
+  provider    String
+  providerRef String       @unique
+  amountCents Int
+  quantity    Int          @default(1)
+  status      String       @default("pending")
+  createdAt   DateTime     @default(now())
+  paidAt      DateTime?
+
+  @@index([orgId, status])
+}
